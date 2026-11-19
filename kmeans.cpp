@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdint>
 #include <iomanip>
+#include <functional>
 #include <iostream>
 #include <limits>
 #include <random>
@@ -31,6 +32,7 @@ struct Result {
     bool converged = false;
     double seconds = 0, assignment = 0, update = 0, inertia = 0;
 };
+using Observer = std::function<void(const Result&)>;
 
 template<int Dimensions>
 inline double distance(const double* x, const double* center, int d) {
@@ -72,11 +74,12 @@ void update_center(const Data& data, const double* totals, std::vector<double>& 
 }
 
 template<int Dimensions>
-Result lloyd(const Data& data, Mode mode, int requested, int limit = 200) {
+Result lloyd(const Data& data, Mode mode, int requested, int limit = 200, const Observer& observe = {}) {
     Result result;
     const auto start = Clock::now();
     result.centers = data.initial;
     result.labels.assign(data.n, -1);
+    if (observe) observe(result);
     const size_t width = size_t(data.k) * (data.d + 1);
     // At least one cache line separates the writable portions of adjacent rows.
     const size_t stride = ((width + 7) / 8 + 1) * 8;
@@ -109,6 +112,7 @@ Result lloyd(const Data& data, Mode mode, int requested, int limit = 200) {
             result.iterations++;
             if (!changed) {
                 result.converged = true;
+                if (observe) observe(result);
                 break;
             }
             phase = Clock::now();
@@ -129,6 +133,7 @@ Result lloyd(const Data& data, Mode mode, int requested, int limit = 200) {
             }
             for (int c = 0; c < data.k; ++c) update_center(data, totals.data(), result.centers, c);
             result.update += elapsed(phase);
+            if (observe) observe(result);
         }
     } else {
         #pragma omp parallel num_threads(requested)
@@ -173,6 +178,7 @@ Result lloyd(const Data& data, Mode mode, int requested, int limit = 200) {
                 {
                     result.iterations++;
                     result.converged = changed == 0;
+                    if (observe) observe(result);
                     changed = 0;
                 }
                 if (result.converged) break;
@@ -188,10 +194,20 @@ Result lloyd(const Data& data, Mode mode, int requested, int limit = 200) {
     return result;
 }
 
-Result run(const Data& data, Mode mode, int threads, int limit = 200) {
-    if (data.d == 2) return lloyd<2>(data, mode, threads, limit);
-    if (data.d == 3) return lloyd<3>(data, mode, threads, limit);
-    return lloyd<0>(data, mode, threads, limit);
+Result run(const Data& data, Mode mode, int threads, int limit = 200, const Observer& observe = {}) {
+    if (data.d == 2) return lloyd<2>(data, mode, threads, limit, observe);
+    if (data.d == 3) return lloyd<3>(data, mode, threads, limit, observe);
+    return lloyd<0>(data, mode, threads, limit, observe);
+}
+
+template<class T>
+void json_array(const std::vector<T>& values) {
+    std::cout << '[';
+    for (size_t i = 0; i < values.size(); ++i) {
+        if (i) std::cout << ',';
+        std::cout << values[i];
+    }
+    std::cout << ']';
 }
 
 Data generate(int n, int k, int d, unsigned seed) {
@@ -249,6 +265,33 @@ int main(int argc, char** argv) {
         omp_set_dynamic(0);
         if (argc == 2 && std::string(argv[1]) == "--test") {
             self_test();
+            return 0;
+        }
+        if (argc > 1 && std::string(argv[1]) == "--trace") {
+            if (argc != 8) throw std::runtime_error("Usage: kmeans --trace N K D mode threads seed");
+            const int n = std::stoi(argv[2]), k = std::stoi(argv[3]), d = std::stoi(argv[4]);
+            const int threads = std::stoi(argv[6]);
+            if (n < 1 || n > 10000 || k < 1 || k > n || k > 20 ||
+                (d != 2 && d != 3) || threads < 1 || threads > 256)
+                throw std::runtime_error("Trace requires K <= N <= 10000, K <= 20, D = 2 or 3, threads = 1..256");
+            Mode mode = serial;
+            bool found = false;
+            for (int m = 0; m < 5; ++m)
+                if (std::string(argv[5]) == names[m]) { mode = static_cast<Mode>(m); found = true; }
+            if (!found) throw std::runtime_error("Unknown mode");
+            const auto data = generate(n, k, d, std::stoul(argv[7]));
+            std::cout << std::setprecision(17) << "{\"n\":" << n << ",\"k\":" << k << ",\"d\":" << d << ",\"points\":";
+            json_array(data.x);
+            std::cout << "}" << std::endl;
+            const auto result = run(data, mode, threads, 200, [](const Result& frame) {
+                std::cout << "{\"iteration\":" << frame.iterations << ",\"converged\":"
+                          << (frame.converged ? "true" : "false") << ",\"labels\":";
+                json_array(frame.labels);
+                std::cout << ",\"centers\":";
+                json_array(frame.centers);
+                std::cout << "}" << std::endl;
+            });
+            verify(run(data, serial, 1), result);
             return 0;
         }
         if (argc != 7) throw std::runtime_error("Usage: kmeans N K D repetitions max_threads seed | --test");

@@ -1,5 +1,26 @@
 # Nghiên cứu K-means tuần tự và song song bằng OpenMP
 
+## Xem quá trình phân cụm bằng màu (2D / 3D)
+
+Từ thư mục chứa `visualize.py`, chạy:
+
+```powershell
+python visualize.py
+python visualize.py --d 3 --n 800 --k 4
+python visualize.py --d 2 --mode serial --n 600 --k 5 --interval 900
+```
+
+Script tự biên dịch `kmeans.cpp` nếu cần, sau đó mở cửa sổ hiển thị. Cần `g++` có OpenMP trong PATH và Python có Tkinter (có trong bản cài Python chuẩn trên Windows); không cần cài thư viện Python bổ sung.
+
+- Ban đầu điểm màu xám; sau mỗi vòng lặp, mỗi cụm có một màu cố định. Dấu **X** là tâm cụm sau bước cập nhật, `C1`, `C2`, … là mã cụm. Chú giải ghi số điểm trong từng cụm.
+- Dùng **Tạm dừng**, **Bước tiếp**, **Về đầu** và thanh thời gian để quan sát thay đổi. Trong 3D, kéo chuột trái để xoay góc nhìn; hình dùng phép chiếu trực giao, trục X/Y/Z chỉ hướng tọa độ.
+- Có thể chọn `--mode serial|assign|split|critical|merge`, `--threads 4`, `--seed 42`. Mặc định: 600 điểm, 4 cụm, 2D, `merge`, 4 luồng, 650 ms/bước.
+- Dữ liệu là hỗn hợp Gaussian do C++ sinh. Giới hạn hiển thị: 10.000 điểm, 20 cụm, 2 hoặc 3 chiều. Nên dùng khoảng 300–1.000 điểm để dễ quan sát.
+
+Cửa sổ đọc các trạng thái thật từ C++ qua `kmeans.exe --trace N K D mode threads seed`. Mỗi khung là trạng thái khởi tạo hoặc kết quả một vòng Lloyd hoàn chỉnh; chưa mô phỏng riêng từng phép tính khoảng cách. C++ có thể tính xong trước khi hoạt ảnh phát hết; các khung được giữ để xem lại. Sau khi chạy, C++ đối chiếu kết quả với bản tuần tự. Nếu đạt 200 vòng mà nhãn chưa ổn định, cửa sổ báo chưa hội tụ.
+
+Chế độ benchmark và CSV vẫn dùng lệnh cũ. Không dùng thời gian của chế độ `--trace` để đánh giá tốc độ vì có thêm chi phí xuất trạng thái và hiển thị.
+
 ## 1. Thuật toán và căn cứ nghiên cứu
 
 Srivastava và Nawfal cài đặt Lloyd trên bộ nhớ chia sẻ bằng cách giữ một vùng OpenMP, chia điểm cho các luồng, tính tổng cục bộ và dùng vùng tới hạn để hợp nhất. Thí nghiệm ở đây dùng cùng ý tưởng cho biến thể `critical` và bổ sung đối chứng theo từng bước trên CPU của máy. [Bài báo arXiv 2405.12052](https://arxiv.org/html/2405.12052)
