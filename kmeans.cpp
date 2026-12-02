@@ -260,6 +260,7 @@ void self_test() {
     std::cout << "All correctness tests passed\n";
 }
 
+
 int main(int argc, char** argv) {
     try {
         omp_set_dynamic(0);

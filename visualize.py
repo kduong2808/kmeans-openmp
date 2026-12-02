@@ -207,3 +207,4 @@ def main():
 
 if __name__ == '__main__':
     main()
+# giao diện thì nên có cả 2 quá trình tuần tự và song song đồng thời.
